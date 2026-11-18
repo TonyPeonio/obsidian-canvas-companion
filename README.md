@@ -96,6 +96,7 @@ per list).
 
 ### When it syncs
 
+- Never automatically while the Canvas URL or the token is empty.
 - Once when Obsidian starts (**Sync on startup**, on by default).
 - Every 60 minutes while Obsidian is open (**Sync every**, 15 to 240 minutes, or 0 for off).
 - Whenever you run **Sync with Canvas**, or **Open this week** finds no note yet.
@@ -128,6 +129,20 @@ CRLF. A sync with unchanged data produces a byte-identical file and skips the wr
 shown in your local time. A course whose assignments or announcements Canvas hides from you
 (401/403) is kept with a warning line instead of failing the whole sync; an invalid or expired
 token stops the sync with a message that says how to make a new one.
+
+- **A block without its end marker.** If the `<!-- /canvas-companion -->` line of a block is
+  gone, the sync puts the fresh block where the start marker is, leaves every line that followed
+  in place and adds one warning line under the block; delete the old lines you do not need.
+- **Two courses with one name.** Each course gets its own note. The course with the lowest
+  Canvas id keeps the plain name, the others get their course code added
+  (`Physics II (PHGN-200-L).md`), or their Canvas id when the code does not tell them apart.
+  Give them names of your own with aliases by course code.
+- **This week and the `.ics` file are replaced whole,** so anything you type into them is gone at
+  the next sync. A file at either path that the plugin did not write (a note of yours with the
+  same name) is left as it is, and a notice asks you to move it or set another path.
+- **A course Canvas could not answer for** (no network, a server error) gets the warning line in
+  its note; This week names it in a warning at the top instead of listing nothing for it, and
+  the `.ics` file is kept as it was until a sync reads every course.
 
 The `.ics` file holds one UTC event per upcoming, unsubmitted assignment with a due date
 (`DTSTART` at the due time, a stable `UID` per assignment, the course and points in the
