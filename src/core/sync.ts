@@ -151,7 +151,7 @@ export async function syncCanvas(client: CanvasClient, store: NoteStore, setting
 		const week = renderThisWeek(perCourse, now);
 		const existing = await store.read(weekPath);
 		if (foreign(existing, isGeneratedThisWeek)) {
-			report.skipped.push({ path: weekPath, reason: "the note at that path was not written by Canvas Companion, and the This week note replaces the whole file. Move or rename your note, or set another path for the This week note in the plugin settings." });
+			report.skipped.push({ path: weekPath, reason: "the note at that path holds text that Canvas Companion did not write, and the This week note replaces the whole file. Move your text to another note, or set another path for the This week note in the plugin settings." });
 		} else if (existing !== week) {
 			await store.write(weekPath, week);
 			report.written.push(weekPath);

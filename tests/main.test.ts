@@ -127,7 +127,7 @@ describe("Open this week", () => {
 		await p.sync(true);
 		expect(files.get("Courses/This week.md")).toBe(mine);
 		expect(files.has("Courses/Machine Learning.md")).toBe(true);
-		expect(Notice.messages.some((m) => /Courses\/This week\.md/.test(m) && /not written by Canvas Companion/.test(m))).toBe(true);
+		expect(Notice.messages.some((m) => /Courses\/This week\.md was not written/.test(m) && /text that Canvas Companion did not write/.test(m))).toBe(true);
 	});
 
 	it("never throws, even when opening the file fails", async () => {

@@ -41,11 +41,14 @@ function formatNumber(n: number): string {
 	return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
 }
 
+/** A name on one line: a line break or tab inside it would split a task line in two. */
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+
 /** One task line in the format the Tasks plugin reads (📅 due date, ⏰ time); flags missing or late work. */
 export function taskLine(a: Assignment, opts: { withCourse?: string } = {}): string {
 	const due = parseIso(a.dueAt);
 	const box = a.submitted ? "[x]" : "[ ]";
-	const name = opts.withCourse ? `${opts.withCourse}: ${a.name}` : a.name;
+	const name = oneLine(opts.withCourse ? `${opts.withCourse}: ${a.name}` : a.name);
 	const when = due ? ` 📅 ${localDate(due)} ⏰ ${localTime(due)}` : "";
 	const flag = !a.submitted && a.missing ? " ⚠️ missing" : a.late ? " ⚠️ late" : "";
 	const link = a.htmlUrl ? ` [Canvas](${a.htmlUrl})` : "";
@@ -177,7 +180,7 @@ export function mergeManaged(existing: string | null, title: string, sections: R
 export function renderThisWeek(courses: { vaultName: string; data: CourseData }[], now: Date, days = 7): string {
 	const out: string[] = ["# This week", ""];
 	// A course whose assignments could not be fetched has unknown deadlines; say so rather than list nothing for it.
-	const unread = courses.filter((c) => c.data.assignmentsUnread).map((c) => c.vaultName);
+	const unread = courses.filter((c) => c.data.assignmentsUnread).map((c) => oneLine(c.vaultName));
 	if (unread.length) out.push(`${UNREAD_WARNING}${unread.join(", ")} at the last sync, so ${unread.length === 1 ? "its" : "their"} deadlines are missing below.`, "");
 	const today = startOfDay(now);
 	const end = addDays(today, days);
@@ -220,17 +223,26 @@ export function renderThisWeek(courses: { vaultName: string; data: CourseData }[
 
 const UNREAD_WARNING = "> [!warning] Assignments could not be read for ";
 
+/** Every line `renderThisWeek` writes under the title, in this version and the earlier ones. */
+const GENERATED_LINES = [
+	/^> \[!warning\] Assignments could not be read for .+ deadlines are missing below\.$/,
+	/^## Overdue$/,
+	/^## (Today, |Tomorrow, )?(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{4}-\d{2}-\d{2}$/,
+	/^Nothing due in the (other courses in the )?next \d+ days\.$/,
+	// A task line always carries a due date and time here. The box may be ticked, and text after the time (points, link, a done date) is not looked at.
+	/^- \[.\] .*📅 \d{4}-\d{2}-\d{2} ⏰ \d{2}:\d{2}/,
+];
+
 /**
  * Whether `text` is a This week note as `renderThisWeek` writes it (this version or an earlier
- * one): the title, a blank line, then one of the lines the note can begin with. The sync
+ * one) and nothing else: the title, a blank line, then only lines the note can hold. The sync
  * replaces the whole file, so it must not do that to a note the user wrote and happened to
- * keep at the same path.
+ * keep at the same path, nor to a generated note the user has typed lines of their own into.
  */
 export function isGeneratedThisWeek(text: string): boolean {
 	const lines = text.replace(/\r\n/g, "\n").split("\n");
-	if (lines[0] !== "# This week" || lines[1] !== "") return false;
-	const first = lines[2] ?? "";
-	return first.startsWith(UNREAD_WARNING) || first === "## Overdue" || /^## (Today, |Tomorrow, )?(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{4}-\d{2}-\d{2}$/.test(first) || /^Nothing due in the (other courses in the )?next \d+ days\.$/.test(first);
+	if (lines[0] !== "# This week" || (lines[1] ?? "") !== "") return false;
+	return lines.slice(2).every((line) => line.trim() === "" || GENERATED_LINES.some((re) => re.test(line)));
 }
 
 /** A file name Obsidian accepts, from a course name. */

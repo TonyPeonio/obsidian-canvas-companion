@@ -11,7 +11,8 @@ machine except the requests to your school's Canvas.
   announcements converted to markdown, and your current grade. The plugin only touches its own
   marked blocks; everything you write in the note stays.
 - **This week.** Overdue work first, then one section per day across all courses. Regenerated
-  on every sync.
+  on every sync; keep your own text in another note (if you type into this one, the sync stops
+  updating it and says so, rather than deleting what you typed).
 - **Calendar feed.** An `.ics` file of upcoming deadlines you can import into or subscribe from
   a phone calendar.
 - **Quiet.** Syncs when Obsidian starts and then every 60 minutes by default (settable from
@@ -137,9 +138,14 @@ token stops the sync with a message that says how to make a new one.
   Canvas id keeps the plain name, the others get their course code added
   (`Physics II (PHGN-200-L).md`), or their Canvas id when the code does not tell them apart.
   Give them names of your own with aliases by course code.
-- **This week and the `.ics` file are replaced whole,** so anything you type into them is gone at
-  the next sync. A file at either path that the plugin did not write (a note of yours with the
-  same name) is left as it is, and a notice asks you to move it or set another path.
+- **This week and the `.ics` file are replaced whole,** so they are not a place for your own
+  text. A file at either path that the plugin did not write (a note of yours with the same name)
+  is left as it is, and a notice asks you to move it or set another path. The same happens to a
+  This week note you have typed lines into: the sync leaves the whole note as it is and shows
+  the notice on every sync, and the note updates again once only the plugin's lines are left
+  (or the note is deleted). A box you tick in This week does not count as your text: the next
+  sync writes the list again from what Canvas says. Edits to the `.ics` file are not detected
+  and are replaced.
 - **A course Canvas could not answer for** (no network, a server error) gets the warning line in
   its note; This week names it in a warning at the top instead of listing nothing for it, and
   the `.ics` file is kept as it was until a sync reads every course.

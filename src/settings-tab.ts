@@ -65,7 +65,7 @@ export class CanvasCompanionSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("This week note")
-			.setDesc("Everything due in the next seven days across courses, regenerated on every sync. Leave empty to skip it.")
+			.setDesc("Everything due in the next seven days across courses. The whole note is replaced on every sync, so keep your own text elsewhere: a note at this path that holds lines of yours is left as it is and no longer updated. Leave empty to skip it.")
 			.addText((t) =>
 				t.setPlaceholder(DEFAULT_SETTINGS.thisWeekPath).setValue(s.thisWeekPath).onChange(async (v) => {
 					s.thisWeekPath = v.trim();

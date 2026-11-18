@@ -168,6 +168,30 @@ describe("This week", () => {
 		expect(isGeneratedThisWeek("# This week\n\nMon: gym.\n")).toBe(false);
 		expect(isGeneratedThisWeek("---\ntags: [plan]\n---\n# This week\n\n## Overdue\n")).toBe(false);
 	});
+
+	it("treats a This week note as its own only while every line is one it writes", () => {
+		const due = new Date(now.getTime() + 86_400_000);
+		const md = renderThisWeek([{ vaultName: "ML", data: course([assignment({ name: "HW 4", dueAt: iso(due) })]) }], now);
+		expect(md).toContain("- [ ] ML: HW 4 📅");
+		expect(isGeneratedThisWeek(md)).toBe(true);
+		expect(isGeneratedThisWeek(md.replace(/\n/g, "\r\n"))).toBe(true);
+		// A box the user ticked is still the plugin's line; Canvas decides whether the work is done.
+		expect(isGeneratedThisWeek(md.replace("- [ ]", "- [x]"))).toBe(true);
+		// Lines the user added, wherever they are, make the note theirs.
+		expect(isGeneratedThisWeek(md + "\n## My plan\n\nCall the advisor.\n")).toBe(false);
+		expect(isGeneratedThisWeek(md.replace("- [ ] ML: HW 4", "Start early!\n- [ ] ML: HW 4"))).toBe(false);
+		expect(isGeneratedThisWeek(md + "- [ ] Buy a calculator 📅 2026-11-12\n")).toBe(false);
+		expect(isGeneratedThisWeek("# This week\n\nNothing due in the next 7 days.\n\nExcept the lab notebook.\n")).toBe(false);
+	});
+
+	it("keeps a task on one line when a name has a line break in it, so the note it wrote stays recognisable", () => {
+		const due = new Date(now.getTime() + 86_400_000);
+		const a = assignment({ name: "HW 4\n(two parts)", dueAt: iso(due) });
+		expect(taskLine(a)).toBe(`- [ ] HW 4 (two parts) 📅 ${localDate(due)} ⏰ ${localTime(due)} (10 pts) [Canvas](https://c/a/1)`);
+		const md = renderThisWeek([{ vaultName: "ML\tLab", data: course([a]) }], now);
+		expect(md).toContain("- [ ] ML Lab: HW 4 (two parts) 📅");
+		expect(isGeneratedThisWeek(md)).toBe(true);
+	});
 });
 
 describe("safeFileName", () => {

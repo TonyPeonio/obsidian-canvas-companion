@@ -218,8 +218,35 @@ describe("files the plugin did not write", () => {
 		expect(store.files.get("Courses/This week.md")).toBe(mine);
 		expect(store.files.get("Courses/deadlines.ics")).toBe(notACalendar);
 		expect(report.skipped.map((s) => s.path)).toEqual(["Courses/This week.md", "Courses/deadlines.ics"]);
-		expect(report.skipped[0].reason).toMatch(/not written by Canvas Companion/);
+		expect(report.skipped[0].reason).toMatch(/text that Canvas Companion did not write/);
+		expect(report.skipped[1].reason).toMatch(/not written by Canvas Companion/);
 		expect(report.written.sort()).toEqual(["Courses/CSCI 470.md", "Courses/Linear Algebra.md"]);
+	});
+
+	it("leaves a This week note the user has typed into, and updates it again once their lines are gone", async () => {
+		const http = canvas();
+		const client = new CanvasClient(() => "https://school.instructure.com", () => "tok", http.request);
+		const store = new MemoryStore();
+		await syncCanvas(client, store, settings, now);
+		const generated = store.files.get("Courses/This week.md")!;
+		// The user plans the week under the list the plugin wrote; an hour later the timer syncs again, and Canvas has a new assignment.
+		const typed = generated + "\n## My plan\n\nCall the advisor before Friday.\n";
+		store.files.set("Courses/This week.md", typed);
+		http.on("/api/v1/courses/1/assignments", [
+			{ id: 10, name: "HW 4", due_at: "2026-11-10T06:59:00Z", points_possible: 10, html_url: "https://c/a/10", submission: { workflow_state: "unsubmitted" } },
+			{ id: 11, name: "HW 5", due_at: "2026-11-12T06:59:00Z", points_possible: 10, html_url: "https://c/a/11", submission: { workflow_state: "unsubmitted" } },
+		]);
+		const report = await syncCanvas(client, store, settings, now);
+		expect(store.files.get("Courses/This week.md")).toBe(typed);
+		expect(report.skipped.map((s) => s.path)).toEqual(["Courses/This week.md"]);
+		expect(report.skipped[0].reason).toMatch(/text that Canvas Companion did not write/);
+		// Everything else is still synced.
+		expect(store.files.get("Courses/CSCI 470.md")).toContain("- [ ] HW 5 📅");
+		expect(store.files.get("Courses/deadlines.ics")).toContain("SUMMARY:CSCI 470: HW 5");
+		// The user moves the plan to another note: the file is the plugin's again.
+		store.files.set("Courses/This week.md", generated);
+		expect((await syncCanvas(client, store, settings, now)).skipped).toEqual([]);
+		expect(store.files.get("Courses/This week.md")).toContain("CSCI 470: HW 5");
 	});
 
 	it("still replaces an empty file and the files it wrote itself, 0.1.1's included", async () => {
