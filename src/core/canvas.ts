@@ -25,7 +25,9 @@ export class CanvasClient {
 	) {}
 
 	get baseUrl(): string {
-		return this.getBaseUrl().trim().replace(/\/+$/, "");
+		const url = this.getBaseUrl().trim().replace(/\/+$/, "");
+		// "school.instructure.com" is how the address is often typed or pasted; Canvas is served over https.
+		return url && !/^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? `https://${url}` : url;
 	}
 
 	get configured(): boolean {

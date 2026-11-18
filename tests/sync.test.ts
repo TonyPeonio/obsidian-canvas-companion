@@ -78,6 +78,18 @@ describe("syncCanvas", () => {
 	});
 });
 
+describe("an announcement with a broken character reference", () => {
+	it("does not stop the whole sync", async () => {
+		const http = canvas().on("/api/v1/announcements", [{ id: 5, context_code: "course_1", title: "Exam moved", message: "<p>To Friday &#99999999;</p>", posted_at: "2026-11-01T12:00:00Z", html_url: "https://c/d/5" }]);
+		const client = new CanvasClient(() => "https://school.instructure.com", () => "tok", http.request);
+		const store = new MemoryStore();
+		const report = await syncCanvas(client, store, settings, now);
+		expect(report.error).toBeUndefined();
+		expect(store.files.get("Courses/CSCI 470.md")).toContain("To Friday &#99999999;");
+		expect(store.files.get("Courses/This week.md")).toContain("CSCI 470: HW 4");
+	});
+});
+
 describe("idempotent sync", () => {
 	const url = () => "https://school.instructure.com";
 

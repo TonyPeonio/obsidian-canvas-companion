@@ -7,6 +7,15 @@ function client(http: FakeHttp, token = "tok") {
 }
 
 describe("CanvasClient", () => {
+	it("accepts a Canvas URL typed without https://", async () => {
+		const http = new FakeHttp().on("/api/v1/users/self", { id: 1, name: "Ada" });
+		const c = new CanvasClient(() => " school.instructure.com/ ", () => "tok", http.request);
+		expect((await c.self()).name).toBe("Ada");
+		expect(http.calls[0].url).toBe("https://school.instructure.com/api/v1/users/self");
+		// A URL that names its scheme is used as given.
+		expect(new CanvasClient(() => "http://localhost:3000", () => "tok", http.request).baseUrl).toBe("http://localhost:3000");
+	});
+
 	it("lists active courses and follows Link pagination", async () => {
 		const http = new FakeHttp();
 		http.routes.set("/api/v1/courses", (opts) => {

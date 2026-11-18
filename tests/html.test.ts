@@ -28,6 +28,11 @@ describe("htmlToMarkdown", () => {
 		);
 	});
 
+	it("leaves a character reference that is not a character as written instead of throwing", () => {
+		expect(decodeEntities("a &#99999999; b &#x110000; c &#0; d &#128512;")).toBe("a &#99999999; b &#x110000; c &#0; d 😀");
+		expect(htmlToMarkdown("<p>Exam moved &#99999999;</p>")).toBe("Exam moved &#99999999;");
+	});
+
 	it("decodes entities and survives empty or plain input", () => {
 		expect(decodeEntities("a &lt; b &#39;c&#x27; &quot;d&quot; &unknown;")).toBe("a < b 'c' \"d\" &unknown;");
 		expect(htmlToMarkdown("")).toBe("");

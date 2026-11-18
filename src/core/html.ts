@@ -18,10 +18,16 @@ const ENTITIES: Record<string, string> = {
 	rdquo: "”",
 };
 
+/** The character a numeric reference names; a number that is no character (0, a surrogate, beyond Unicode) stays as written, since String.fromCodePoint throws on some of them. */
+function fromReference(code: number, written: string): string {
+	const isCharacter = code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff);
+	return isCharacter ? String.fromCodePoint(code) : written;
+}
+
 export function decodeEntities(s: string): string {
 	return s
-		.replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
-		.replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(parseInt(dec, 10)))
+		.replace(/&#x([0-9a-f]+);/gi, (m, hex: string) => fromReference(parseInt(hex, 16), m))
+		.replace(/&#(\d+);/g, (m, dec: string) => fromReference(parseInt(dec, 10), m))
 		.replace(/&([a-z]+);/gi, (m, name: string) => ENTITIES[name.toLowerCase()] ?? m);
 }
 

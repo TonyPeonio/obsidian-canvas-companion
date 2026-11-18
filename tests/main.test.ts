@@ -61,6 +61,18 @@ beforeEach(() => {
 	Notice.messages = [];
 });
 
+describe("automatic sync", () => {
+	it("stays quiet while Canvas is not set up; only a sync the user asked for says what to set", async () => {
+		const { p, http } = plugin(canvasHttp(), false);
+		// What the timer and the startup sync call.
+		await p.sync(false);
+		expect(Notice.messages).toEqual([]);
+		await p.sync(true);
+		expect(Notice.messages).toEqual([expect.stringMatching(/set the Canvas URL and access token/) as string]);
+		expect(http.calls).toEqual([]);
+	});
+});
+
 describe("Open this week", () => {
 	it("opens the note when it exists without syncing", async () => {
 		const { p, opened, http } = plugin(canvasHttp(), true, { "Courses/This week.md": "# This week\n" });

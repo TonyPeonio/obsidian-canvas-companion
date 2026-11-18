@@ -104,7 +104,8 @@ export default class CanvasCompanionPlugin extends Plugin {
 			return null;
 		}
 		if (!this.canvas.configured) {
-			new Notice("Canvas Companion: set the Canvas URL and access token in settings first.", 8000);
+			// Only when the user asked: the timer also ends up here, and would repeat this every interval.
+			if (verbose) new Notice("Canvas Companion: set the Canvas URL and access token in settings first.", 8000);
 			return null;
 		}
 		this.syncing = true;
