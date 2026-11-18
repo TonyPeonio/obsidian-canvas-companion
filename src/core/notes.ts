@@ -113,6 +113,25 @@ function block(key: string, body: string): string {
 	return `${markStart(key)}\n${body}\n${MARK_END}`;
 }
 
+/** What every block's start marker begins with, whatever its key. */
+const START_PREFIX = "<!-- canvas-companion:";
+
+/** Written once under a block whose end marker was missing, so the old lines left below it are explained. */
+export const REPAIRED = "> [!warning] Canvas Companion: this block had lost its end marker, so the lines below were left as they were. Delete the ones that are an old copy of the block above.";
+
+/**
+ * The index just past the end marker of the block whose body starts at `from`, or -1 when that
+ * block has no end marker of its own: none follows at all, or another block starts first (the
+ * end marker found would be that block's, and replacing up to it would delete what lies between).
+ */
+function blockEnd(text: string, from: number): number {
+	const end = text.indexOf(MARK_END, from);
+	if (end < 0) return -1;
+	const nextStart = text.indexOf(START_PREFIX, from);
+	if (nextStart >= 0 && nextStart < end) return -1;
+	return end + MARK_END.length;
+}
+
 /**
  * Writes the managed blocks into `existing` (or a fresh note): a block already present is
  * replaced in place, a missing one is appended, and everything else in the note stays as it
@@ -134,12 +153,15 @@ export function mergeManaged(existing: string | null, title: string, sections: R
 			missing.push(block(key, body));
 			continue;
 		}
-		const j = out.indexOf(MARK_END, i);
-		if (j < 0) {
-			missing.push(block(key, body));
+		const end = blockEnd(out, i + start.length);
+		if (end < 0) {
+			// The end marker is gone (deleted by hand or by a merge tool), so where the old block
+			// stopped is not knowable. Put the fresh block where the start marker was and keep
+			// every line that followed: some of them may be the user's.
+			out = out.slice(0, i) + block(key, body) + "\n" + REPAIRED + "\n" + out.slice(i + start.length);
 			continue;
 		}
-		out = out.slice(0, i) + block(key, body) + out.slice(j + MARK_END.length);
+		out = out.slice(0, i) + block(key, body) + out.slice(end);
 	}
 	if (missing.length) {
 		// Before "## My notes" when present, so the user's area stays last; else at the end.

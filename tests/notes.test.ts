@@ -76,6 +76,57 @@ describe("course note rendering", () => {
 		expect(third).toBe(second);
 	});
 
+	it("keeps the user's text when a block has lost its end marker, instead of deleting up to the next block's end", () => {
+		const sections = { assignments: "## Assignments\n\n- [ ] new", announcements: "## Announcements\n\nNo announcements." };
+		// The end marker of the assignments block was deleted by hand; the user keeps a list between the blocks.
+		const broken = [
+			"# ML",
+			"",
+			markStart("assignments"),
+			"## Assignments",
+			"",
+			"- [ ] old",
+			"",
+			"My reading list:",
+			"- chapter 3",
+			"",
+			markStart("announcements"),
+			"## Announcements",
+			"",
+			"Old news.",
+			MARK_END,
+			"",
+			"## My notes",
+			"",
+			"Mine.",
+			"",
+		].join("\n");
+		const out = mergeManaged(broken, "ML", sections);
+		expect(out).toContain("My reading list:\n- chapter 3");
+		expect(out).toContain("Mine.");
+		expect(out).toContain("- [ ] new");
+		expect(out).not.toContain("Old news.");
+		expect(out.split(markStart("assignments"))).toHaveLength(2);
+		expect(out.split(markStart("announcements"))).toHaveLength(2);
+		expect(out.split(MARK_END)).toHaveLength(3);
+		// The fresh block sits where the start marker was, with a line that says what happened; the old lines stay below it.
+		expect(out).toMatch(/- \[ \] new\n<!-- \/canvas-companion -->\n> \[!warning\] Canvas Companion: .*end marker/);
+		expect(out.indexOf("- [ ] new")).toBeLessThan(out.indexOf("- [ ] old"));
+		expect(out.indexOf("My reading list:")).toBeLessThan(out.indexOf(markStart("announcements")));
+		// The repaired note is stable.
+		expect(mergeManaged(out, "ML", sections)).toBe(out);
+	});
+
+	it("keeps everything after the last block when that block has lost its end marker", () => {
+		const sections = { assignments: "## Assignments\n\n- [ ] new" };
+		const broken = `# ML\n\n${markStart("assignments")}\n## Assignments\n\n- [ ] old\n\nNotes I wrote at the end of the file.\n`;
+		const once = mergeManaged(broken, "ML", sections);
+		const twice = mergeManaged(once, "ML", sections);
+		expect(twice).toContain("Notes I wrote at the end of the file.");
+		expect(twice.split(markStart("assignments"))).toHaveLength(2);
+		expect(twice).toBe(once);
+	});
+
 	it("appends blocks at the end when the note has no My notes heading", () => {
 		const out = mergeManaged("# Course\n\nJust my text.\n", "Course", { assignments: "## Assignments\n\n- [ ] a" });
 		expect(out).toBe(`# Course\n\nJust my text.\n\n${markStart("assignments")}\n## Assignments\n\n- [ ] a\n${MARK_END}\n`);
