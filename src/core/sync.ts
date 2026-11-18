@@ -2,9 +2,9 @@
 // what changed. The plugin supplies a NoteStore backed by the vault; tests use a Map.
 
 import { CanvasClient, CanvasError } from "./canvas";
-import { renderIcs } from "./ics";
-import type { CourseData } from "./model";
-import { mergeManaged, renderCourseSections, renderThisWeek, safeFileName } from "./notes";
+import { isGeneratedIcs, renderIcs } from "./ics";
+import type { CanvasCourse, CourseData } from "./model";
+import { isGeneratedThisWeek, mergeManaged, renderCourseSections, renderThisWeek, safeFileName } from "./notes";
 
 export interface NoteStore {
 	read(path: string): Promise<string | null>;
@@ -27,6 +27,8 @@ export interface SyncSettings {
 export interface SyncReport {
 	courses: { canvasName: string; vaultName: string; path: string; assignments: number; announcements: number; error?: string }[];
 	written: string[];
+	/** Files the sync would have replaced whole but left alone, each with the reason, worded to follow "<path> was not written: ". */
+	skipped: { path: string; reason: string }[];
 	/** Fatal: nothing was synced. */
 	error?: string;
 }
@@ -94,7 +96,7 @@ async function fetchAnnouncements(client: CanvasClient, courseIds: number[], per
 }
 
 export async function syncCanvas(client: CanvasClient, store: NoteStore, settings: SyncSettings, now: Date = new Date(), onStatus?: (s: string) => void): Promise<SyncReport> {
-	const report: SyncReport = { courses: [], written: [] };
+	const report: SyncReport = { courses: [], written: [], skipped: [] };
 	if (!client.configured) {
 		report.error = "Set the Canvas URL and access token in the plugin settings first.";
 		return report;
@@ -110,7 +112,9 @@ export async function syncCanvas(client: CanvasClient, store: NoteStore, setting
 	onStatus?.("Fetching announcements…");
 	const { announcements, errors: announcementErrors } = await fetchAnnouncements(client, courses.map((c) => c.id), Math.max(settings.announcementsToKeep, 1));
 
-	const folder = settings.coursesFolder.replace(/^\/+|\/+$/g, "");
+	const weekPath = settings.thisWeekPath.replace(/^\/+/, "");
+	const icsPath = settings.icsEnabled ? settings.icsPath.trim().replace(/^\/+/, "") : "";
+	const notes = assignNotes(courses, settings, [weekPath, icsPath]);
 	const perCourse: { vaultName: string; data: CourseData }[] = [];
 	for (const course of courses) {
 		onStatus?.(`Syncing ${course.name}…`);
@@ -120,6 +124,8 @@ export async function syncCanvas(client: CanvasClient, store: NoteStore, setting
 		} catch (err) {
 			// Canvas hides assignments for some enrollments (401/403); say so in the note and move on.
 			data.error = `Assignments could not be read: ${(err as Error).message}`;
+			// Any other failure says nothing about the course: This week and the calendar must not treat it as "nothing due".
+			if (!isRefusal(err)) data.assignmentsUnread = true;
 		}
 		try {
 			data.grade = await client.courseGrade(course.id);
@@ -128,8 +134,7 @@ export async function syncCanvas(client: CanvasClient, store: NoteStore, setting
 		}
 		const announcementsError = announcementErrors.get(course.id);
 		if (announcementsError) data.error = [data.error, `Announcements could not be read: ${announcementsError}`].filter(Boolean).join(" ");
-		const vaultName = vaultNameFor(course, settings.aliases);
-		const path = `${folder ? folder + "/" : ""}${safeFileName(vaultName)}.md`;
+		const { vaultName, path } = notes.get(course.id) ?? noteFor(vaultNameFor(course, settings.aliases), settings);
 		const existing = await store.read(path);
 		const next = mergeManaged(existing, vaultName, renderCourseSections(data, { now, announcementsToKeep: settings.announcementsToKeep, includePastDue: settings.includePastDue }));
 		if (next !== existing) {
@@ -140,23 +145,65 @@ export async function syncCanvas(client: CanvasClient, store: NoteStore, setting
 		report.courses.push({ canvasName: course.name, vaultName, path, assignments: data.assignments.length, announcements: data.announcements.length, error: data.error });
 	}
 
-	const weekPath = settings.thisWeekPath.replace(/^\/+/, "");
+	// Both files below are replaced whole, so a file at their path that this plugin did not write is left alone.
+	const foreign = (existing: string | null, generated: (text: string) => boolean) => existing !== null && existing.trim() !== "" && !generated(existing);
 	if (weekPath) {
 		const week = renderThisWeek(perCourse, now);
-		if ((await store.read(weekPath)) !== week) {
+		const existing = await store.read(weekPath);
+		if (foreign(existing, isGeneratedThisWeek)) {
+			report.skipped.push({ path: weekPath, reason: "the note at that path was not written by Canvas Companion, and the This week note replaces the whole file. Move or rename your note, or set another path for the This week note in the plugin settings." });
+		} else if (existing !== week) {
 			await store.write(weekPath, week);
 			report.written.push(weekPath);
 		}
 	}
-	if (settings.icsEnabled && settings.icsPath.trim()) {
-		const icsPath = settings.icsPath.replace(/^\/+/, "");
+	if (icsPath) {
 		const ics = renderIcs(perCourse, now);
+		const existing = await store.read(icsPath);
 		// DTSTAMP changes every run; compare without it so an unchanged calendar is not rewritten.
 		const strip = (s: string | null) => (s ?? "").replace(/^DTSTAMP:.*$/gm, "");
-		if (strip(await store.read(icsPath)) !== strip(ics)) {
+		if (foreign(existing, isGeneratedIcs)) {
+			report.skipped.push({ path: icsPath, reason: "the file at that path was not written by Canvas Companion, and the calendar replaces the whole file. Move or rename your file, or set another calendar file path in the plugin settings." });
+		} else if (existing !== null && perCourse.some((c) => c.data.assignmentsUnread)) {
+			// A course's deadlines are unknown this time; the last calendar is closer to the truth than one without them.
+		} else if (strip(existing) !== strip(ics)) {
 			await store.write(icsPath, ics);
 			report.written.push(icsPath);
 		}
 	}
 	return report;
+}
+
+function noteFor(vaultName: string, settings: SyncSettings): { vaultName: string; path: string } {
+	const folder = settings.coursesFolder.replace(/^\/+|\/+$/g, "");
+	return { vaultName, path: `${folder ? folder + "/" : ""}${safeFileName(vaultName)}.md` };
+}
+
+/**
+ * A note for every course, no two courses sharing a file. Canvas lists some courses under one
+ * name (a lecture and its lab, the same course in two terms), and two names can become one
+ * file name; written to one path, each course would replace the other's blocks on every sync.
+ * The course with the lowest Canvas id keeps the plain name, so the choice does not depend on
+ * the order Canvas answers in; the others get their course code added, or their id when the
+ * code does not tell them apart. `reserved` are paths the sync uses for its other files.
+ */
+function assignNotes(courses: CanvasCourse[], settings: SyncSettings, reserved: string[]): Map<number, { vaultName: string; path: string }> {
+	// Compared in lower case: Windows and macOS treat names that differ only in case as one file.
+	const taken = new Set(reserved.filter(Boolean).map((p) => p.toLowerCase()));
+	const out = new Map<number, { vaultName: string; path: string }>();
+	for (const course of [...courses].sort((a, b) => a.id - b.id)) {
+		if (out.has(course.id)) continue;
+		const base = vaultNameFor(course, settings.aliases);
+		const code = course.courseCode.trim();
+		const names = [base, ...(code && code.toLowerCase() !== base.toLowerCase() ? [`${base} (${code})`] : []), `${base} (${course.id})`];
+		const candidates = names.map((n) => noteFor(n, settings));
+		const note = candidates.find((c) => !taken.has(c.path.toLowerCase())) ?? candidates[candidates.length - 1];
+		taken.add(note.path.toLowerCase());
+		out.set(course.id, note);
+	}
+	return out;
+}
+
+function isRefusal(err: unknown): boolean {
+	return err instanceof CanvasError && (err.status === 401 || err.status === 403);
 }

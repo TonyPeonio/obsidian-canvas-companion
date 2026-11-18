@@ -49,4 +49,9 @@ export interface CourseData {
 	announcements: Announcement[];
 	grade: CourseGrade;
 	error?: string;
+	/**
+	 * The assignments request failed for another reason than Canvas refusing it (no network, a
+	 * 5xx, a wrong answer): the course's deadlines are unknown this time, not absent.
+	 */
+	assignmentsUnread?: boolean;
 }

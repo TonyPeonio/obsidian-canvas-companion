@@ -120,6 +120,8 @@ export default class CanvasCompanionPlugin extends Plugin {
 			this.settings.lastSync = new Date().toISOString();
 			await this.saveSettings();
 			this.renderStatus();
+			// Shown on quiet syncs too: without it the user would only see that a file never updates.
+			for (const { path, reason } of report.skipped) new Notice(`Canvas Companion: ${path} was not written: ${reason}`, 15000);
 			const problems = report.courses.filter((c) => c.error);
 			if (verbose) {
 				const n = report.courses.length;

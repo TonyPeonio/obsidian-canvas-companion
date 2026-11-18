@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { localDate, localTime } from "../src/core/dates";
 import type { Assignment, CourseData } from "../src/core/model";
-import { MARK_END, bucketOf, markStart, mergeManaged, renderCourseSections, renderThisWeek, safeFileName, taskLine } from "../src/core/notes";
+import { MARK_END, bucketOf, isGeneratedThisWeek, markStart, mergeManaged, renderCourseSections, renderThisWeek, safeFileName, taskLine } from "../src/core/notes";
 
 const now = new Date("2026-11-07T18:00:00Z");
 const iso = (d: Date) => d.toISOString();
@@ -160,6 +160,13 @@ describe("This week", () => {
 		expect(md).not.toContain("Far");
 		expect(md).not.toContain("Done");
 		expect(renderThisWeek([], now)).toBe("# This week\n\nNothing due in the next 7 days.\n");
+		// What the sync writes is recognised as its own, in LF and CRLF; a note of the user's is not.
+		expect(isGeneratedThisWeek(md)).toBe(true);
+		expect(isGeneratedThisWeek(md.split("## Overdue\n\n- [ ] ML: Late")[0] + md.slice(md.indexOf("## Today, ")))).toBe(true);
+		expect(isGeneratedThisWeek(renderThisWeek([], now).replace(/\n/g, "\r\n"))).toBe(true);
+		expect(isGeneratedThisWeek(renderThisWeek([{ vaultName: "ML", data: { ...ml, assignmentsUnread: true } }], now))).toBe(true);
+		expect(isGeneratedThisWeek("# This week\n\nMon: gym.\n")).toBe(false);
+		expect(isGeneratedThisWeek("---\ntags: [plan]\n---\n# This week\n\n## Overdue\n")).toBe(false);
 	});
 });
 

@@ -109,6 +109,15 @@ describe("Open this week", () => {
 		expect(Notice.messages).toEqual([expect.stringMatching(/no This week note is configured/) as string]);
 	});
 
+	it("tells the user when the This week path holds a note of theirs, and leaves that note as it is", async () => {
+		const mine = "# Week plan\n\nMon: gym.\n";
+		const { p, files } = plugin(canvasHttp(), true, { "Courses/This week.md": mine });
+		await p.sync(true);
+		expect(files.get("Courses/This week.md")).toBe(mine);
+		expect(files.has("Courses/Machine Learning.md")).toBe(true);
+		expect(Notice.messages.some((m) => /Courses\/This week\.md/.test(m) && /not written by Canvas Companion/.test(m))).toBe(true);
+	});
+
 	it("never throws, even when opening the file fails", async () => {
 		const { p } = plugin(canvasHttp(), true, { "Courses/This week.md": "# This week\n" });
 		p.app.workspace.getLeaf = () => ({

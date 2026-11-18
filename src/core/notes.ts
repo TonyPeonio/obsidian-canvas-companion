@@ -176,6 +176,9 @@ export function mergeManaged(existing: string | null, title: string, sections: R
 /** The This week note: overdue first, then one section per day for the next `days` days. */
 export function renderThisWeek(courses: { vaultName: string; data: CourseData }[], now: Date, days = 7): string {
 	const out: string[] = ["# This week", ""];
+	// A course whose assignments could not be fetched has unknown deadlines; say so rather than list nothing for it.
+	const unread = courses.filter((c) => c.data.assignmentsUnread).map((c) => c.vaultName);
+	if (unread.length) out.push(`${UNREAD_WARNING}${unread.join(", ")} at the last sync, so ${unread.length === 1 ? "its" : "their"} deadlines are missing below.`, "");
 	const today = startOfDay(now);
 	const end = addDays(today, days);
 	const overdue: { course: string; a: Assignment }[] = [];
@@ -211,8 +214,23 @@ export function renderThisWeek(courses: { vaultName: string; data: CourseData }[
 		for (const { course, a } of items.sort((x, y) => byDue(x.a, y.a))) out.push(taskLine(a, { withCourse: course }));
 		out.push("");
 	}
-	if (!any) out.push(`Nothing due in the next ${days} days.`, "");
+	if (!any) out.push(unread.length ? `Nothing due in the other courses in the next ${days} days.` : `Nothing due in the next ${days} days.`, "");
 	return out.join("\n").trimEnd() + "\n";
+}
+
+const UNREAD_WARNING = "> [!warning] Assignments could not be read for ";
+
+/**
+ * Whether `text` is a This week note as `renderThisWeek` writes it (this version or an earlier
+ * one): the title, a blank line, then one of the lines the note can begin with. The sync
+ * replaces the whole file, so it must not do that to a note the user wrote and happened to
+ * keep at the same path.
+ */
+export function isGeneratedThisWeek(text: string): boolean {
+	const lines = text.replace(/\r\n/g, "\n").split("\n");
+	if (lines[0] !== "# This week" || lines[1] !== "") return false;
+	const first = lines[2] ?? "";
+	return first.startsWith(UNREAD_WARNING) || first === "## Overdue" || /^## (Today, |Tomorrow, )?(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{4}-\d{2}-\d{2}$/.test(first) || /^Nothing due in the (other courses in the )?next \d+ days\.$/.test(first);
 }
 
 /** A file name Obsidian accepts, from a course name. */

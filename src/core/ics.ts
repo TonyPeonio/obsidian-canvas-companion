@@ -25,8 +25,15 @@ export function foldLine(line: string): string {
 	return out.join("\r\n");
 }
 
+const PRODID = "PRODID:-//Canvas Companion for Obsidian//EN";
+
+/** Whether `text` is a calendar `renderIcs` wrote; the sync replaces the whole file and must not do that to anything else. */
+export function isGeneratedIcs(text: string): boolean {
+	return text.startsWith("BEGIN:VCALENDAR") && text.includes(PRODID);
+}
+
 export function renderIcs(courses: { vaultName: string; data: CourseData }[], now: Date): string {
-	const lines: string[] = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Canvas Companion for Obsidian//EN", "CALSCALE:GREGORIAN", "X-WR-CALNAME:Canvas deadlines"];
+	const lines: string[] = ["BEGIN:VCALENDAR", "VERSION:2.0", PRODID, "CALSCALE:GREGORIAN", "X-WR-CALNAME:Canvas deadlines"];
 	const stamp = icsUtc(now);
 	const events: { due: Date; text: string[] }[] = [];
 	for (const { vaultName, data } of courses) {

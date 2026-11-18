@@ -143,6 +143,112 @@ describe("idempotent sync", () => {
 	});
 });
 
+describe("two courses with one note name", () => {
+	const hw = (id: number, name: string) => [{ id, name, due_at: "2026-11-10T06:59:00Z", points_possible: 10, html_url: `https://c/a/${id}`, submission: { workflow_state: "unsubmitted" } }];
+
+	it("gives each course its own note instead of writing both into one file", async () => {
+		// A lecture and a lab that Canvas lists under one name, plus one that differs only in case.
+		const http = new FakeHttp()
+			.on("/api/v1/courses", [
+				{ id: 7, name: "Physics II", course_code: "PHGN-200-L" },
+				{ id: 4, name: "Physics II", course_code: "PHGN-200-A" },
+				{ id: 9, name: "physics ii", course_code: "PHGN-200-L" },
+			])
+			.on("/api/v1/announcements", [])
+			.on("/api/v1/courses/4/assignments", hw(40, "HW 1"))
+			.on("/api/v1/courses/7/assignments", hw(70, "Lab report"))
+			.on("/api/v1/courses/9/assignments", hw(90, "Recitation quiz"))
+			.on("/api/v1/courses/4/enrollments", [])
+			.on("/api/v1/courses/7/enrollments", [])
+			.on("/api/v1/courses/9/enrollments", []);
+		const client = new CanvasClient(() => "https://school.instructure.com", () => "tok", http.request);
+		const store = new MemoryStore();
+		const plain = { ...settings, hiddenCourses: [], aliases: {} };
+		const report = await syncCanvas(client, store, plain, now);
+		const courseNotes = [...store.files].filter(([p]) => p !== plain.thisWeekPath && p !== plain.icsPath);
+		// Every course's assignment is in some course note, and no note is written twice.
+		const text = courseNotes.map(([, v]) => v).join("\n");
+		expect(text).toContain("- [ ] HW 1 📅");
+		expect(text).toContain("- [ ] Lab report 📅");
+		expect(text).toContain("- [ ] Recitation quiz 📅");
+		expect(new Set(report.written).size).toBe(report.written.length);
+		// The course with the lowest Canvas id keeps the plain name; the others get their code, or their id when the code is taken too.
+		expect(courseNotes.map(([p]) => p).sort()).toEqual(["Courses/Physics II (PHGN-200-L).md", "Courses/Physics II.md", "Courses/physics ii (9).md"]);
+		expect(store.files.get("Courses/Physics II.md")).toContain("HW 1");
+		expect(store.files.get("Courses/Physics II (PHGN-200-L).md")).toContain("Lab report");
+		expect(store.files.get("Courses/This week.md")).toContain("Physics II (PHGN-200-L): Lab report");
+		store.writes = [];
+		expect((await syncCanvas(client, store, plain, now)).written).toEqual([]);
+		expect(store.writes).toEqual([]);
+	});
+
+	it("does not write a course called like the This week note into that note", async () => {
+		const http = new FakeHttp()
+			.on("/api/v1/courses", [{ id: 4, name: "This week", course_code: "TW-1" }])
+			.on("/api/v1/announcements", [])
+			.on("/api/v1/courses/4/assignments", hw(40, "HW 1"))
+			.on("/api/v1/courses/4/enrollments", []);
+		const client = new CanvasClient(() => "https://school.instructure.com", () => "tok", http.request);
+		const store = new MemoryStore();
+		await syncCanvas(client, store, { ...settings, hiddenCourses: [], aliases: {} }, now);
+		expect(store.files.get("Courses/This week (TW-1).md")).toContain("<!-- canvas-companion:assignments -->");
+		expect(store.files.get("Courses/This week.md")).not.toContain("canvas-companion");
+	});
+});
+
+describe("files the plugin did not write", () => {
+	it("leaves a note of the user's at the This week path or the calendar path alone and says so", async () => {
+		const mine = "# Week plan\n\nMon: gym. Tue: call home.\n";
+		const notACalendar = "Deadlines I typed myself.\n";
+		const store = new MemoryStore({ "Courses/This week.md": mine, "Courses/deadlines.ics": notACalendar });
+		const client = new CanvasClient(() => "https://school.instructure.com", () => "tok", canvas().request);
+		const report = await syncCanvas(client, store, settings, now);
+		expect(store.files.get("Courses/This week.md")).toBe(mine);
+		expect(store.files.get("Courses/deadlines.ics")).toBe(notACalendar);
+		expect(report.skipped.map((s) => s.path)).toEqual(["Courses/This week.md", "Courses/deadlines.ics"]);
+		expect(report.skipped[0].reason).toMatch(/not written by Canvas Companion/);
+		expect(report.written.sort()).toEqual(["Courses/CSCI 470.md", "Courses/Linear Algebra.md"]);
+	});
+
+	it("still replaces an empty file and the files it wrote itself, 0.1.1's included", async () => {
+		const store = new MemoryStore({
+			"Courses/This week.md": "# This week\r\n\r\nNothing due in the next 7 days.\r\n",
+			"Courses/deadlines.ics": "",
+		});
+		const client = new CanvasClient(() => "https://school.instructure.com", () => "tok", canvas().request);
+		const report = await syncCanvas(client, store, settings, now);
+		expect(report.skipped).toEqual([]);
+		expect(store.files.get("Courses/This week.md")).toContain("CSCI 470: HW 4");
+		expect(store.files.get("Courses/deadlines.ics")).toContain("SUMMARY:CSCI 470: HW 4");
+	});
+});
+
+describe("Canvas failing for one course in the middle of a sync", () => {
+	it("says so in This week instead of 'Nothing due', and keeps the last calendar", async () => {
+		const http = canvas();
+		const client = new CanvasClient(() => "https://school.instructure.com", () => "tok", http.request);
+		const store = new MemoryStore();
+		await syncCanvas(client, store, settings, now);
+		const calendar = store.files.get("Courses/deadlines.ics")!;
+		expect(calendar).toContain("SUMMARY:CSCI 470: HW 4");
+		// The next sync reaches Canvas for the course list, then the assignments of CSCI 470 fail.
+		http.on("/api/v1/courses/1/assignments", "<html>Bad gateway</html>", { status: 502 });
+		const report = await syncCanvas(client, store, settings, now);
+		expect(report.courses[0].error).toMatch(/Assignments could not be read/);
+		const week = store.files.get("Courses/This week.md")!;
+		expect(week).not.toBe("# This week\n\nNothing due in the next 7 days.\n");
+		expect(week).toContain("> [!warning] Assignments could not be read for CSCI 470 at the last sync, so its deadlines are missing below.");
+		// Linear Algebra's assignments are refused (403) on every sync; that is not news and stays out of the warning.
+		expect(week).not.toMatch(/warning.*Linear Algebra/);
+		expect(store.files.get("Courses/deadlines.ics")).toBe(calendar);
+		// When Canvas answers again the warning goes away.
+		http.on("/api/v1/courses/1/assignments", [{ id: 10, name: "HW 4", due_at: "2026-11-10T06:59:00Z", points_possible: 10, html_url: "https://c/a/10", submission: { workflow_state: "unsubmitted" } }]);
+		await syncCanvas(client, store, settings, now);
+		expect(store.files.get("Courses/This week.md")).not.toContain("[!warning]");
+		expect(store.files.get("Courses/This week.md")).toContain("CSCI 470: HW 4");
+	});
+});
+
 describe("aliases and hidden courses", () => {
 	it("maps by name or code, case-insensitively, and parses the settings text", () => {
 		const aliases = parseAliases("Fall 2026 CSCI-470-A Machine Learning = CSCI 470\nmath-332=Linear Algebra\nno equals here\n = empty");
